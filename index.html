@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tesla Configurator | Studio Edition</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', sans-serif; background-color: #f4f4f4; color: #1a1a1a; overflow-x: hidden; }
+  
+  header { display: flex; justify-content: space-between; align-items: center; padding: 20px 40px; background: #fff; border-bottom: 1px solid #e0e0e0; position: sticky; top: 0; z-index: 100; }
+  .logo { font-size: 24px; font-weight: 800; letter-spacing: 2px; }
+  
+  .showcase { max-width: 1200px; margin: 40px auto; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.05); }
+  .showcase-img { width: 100%; height: 400px; object-fit: cover; background: url('https://images.unsplash.com/photo-1560958089-b8a1929cea89?q=80&w=2000&auto=format&fit=crop') center/cover; }
+  .showcase-details { padding: 40px; }
+  .car-title { font-size: 48px; font-weight: 300; margin-bottom: 5px; }
+  .btn-config { padding: 15px 40px; font-size: 16px; font-weight: 600; background: #1a1a1a; color: #fff; border: none; border-radius: 4px; cursor: pointer; transition: 0.3s; margin-top: 20px;}
+  .btn-config:hover { background: #e82127; }
+
+  /* UI 3D */
+  #configurator { position: fixed; inset: 0; background: #050505; z-index: 1000; display: none; flex-direction: row; }
+  #configurator.active { display: flex; }
+  
+  #canvas-container { flex: 1; position: relative; background: #000; cursor: grab; overflow: hidden; }
+  #canvas-container:active { cursor: grabbing; }
+  
+  #loading-3d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; font-size: 18px; background: #000; z-index: 5; transition: opacity 0.5s;}
+  #loading-3d.hidden { opacity: 0; pointer-events: none; }
+  
+  #close-config { position: absolute; top: 30px; left: 30px; background: rgba(255,255,255,0.1); color: #fff; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; z-index: 10; font-weight: 600; backdrop-filter: blur(5px); }
+  #close-config:hover { background: rgba(255,255,255,0.2); }
+  
+  .instruction { position: absolute; bottom: 20px; width: 100%; text-align: center; color: #666; font-size: 12px; pointer-events: none; }
+
+  #custom-panel { width: 400px; background: #111; padding: 40px; color: #fff; overflow-y: auto; border-left: 1px solid #222; z-index: 10; }
+  .panel-title { font-size: 24px; font-weight: 300; margin-bottom: 30px; }
+  .option-label { font-size: 12px; color: #aaa; margin-bottom: 10px; letter-spacing: 1px; }
+  
+  .colors { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 30px; }
+  .color-btn { width: 40px; height: 40px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: 0.2s; box-shadow: 0 2px 5px rgba(0,0,0,0.5);}
+  .color-btn:hover, .color-btn.active { border-color: #fff; transform: scale(1.1); }
+
+  @media (max-width: 900px) {
+    #configurator { flex-direction: column; }
+    #canvas-container { height: 55vh; }
+    #custom-panel { width: 100%; flex: 1; }
+  }
+</style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">TESLA</div>
+  </header>
+
+  <main class="showcase">
+    <div class="showcase-img"></div>
+    <div class="showcase-details">
+      <div class="series-tag">PREMIUM STUDIO</div>
+      <h1 class="car-title">Car Concept</h1>
+      <button class="btn-config" onclick="openConfigurator()">Buka Studio 3D →</button>
+    </div>
+  </main>
+
+  <!-- AREA 3D -->
+  <div id="configurator">
+    <div id="canvas-container">
+      <div id="loading-3d">Memuat Studio 3D...</div>
+      <button id="close-config" onclick="closeConfigurator()">← Tutup</button>
+      <div class="instruction">Geser (Drag) untuk Memutar Mobil 360°</div>
+    </div>
+    
+    <div id="custom-panel">
+      <h2 class="panel-title">Warna Cat</h2>
+      <div class="colors">
+        <!-- Default Merah Metalik -->
+        <button class="color-btn active" style="background:#9e0c0c" onclick="setColor(0x9e0c0c, this)"></button>
+        <button class="color-btn" style="background:#111111" onclick="setColor(0x111111, this)"></button>
+        <button class="color-btn" style="background:#ffffff" onclick="setColor(0xffffff, this)"></button>
+        <button class="color-btn" style="background:#003366" onclick="setColor(0x003366, this)"></button>
+        <button class="color-btn" style="background:#e8b923" onclick="setColor(0xe8b923, this)"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCRIPT THREE.JS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <script>
+    let scene, camera, renderer, carGroup, animationId;
+    let bodyMaterials = [];
+    // LINK CDN MODEL MOBIL KAMU
+    const modelURL = "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Assets@main/Models/CarConcept/glTF-Binary/CarConcept.glb";
+
+    function openConfigurator() {
+      document.getElementById('configurator').classList.add('active');
+      if(!scene) init3D(); 
+      animate();
+      setTimeout(() => {
+        if (renderer && camera) {
+          const container = document.getElementById('canvas-container');
+          camera.aspect = container.clientWidth / container.clientHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+      }, 50);
+    }
+
+    function closeConfigurator() {
+      document.getElementById('configurator').classList.remove('active');
+      cancelAnimationFrame(animationId);
+    }
+
+    function init3D() {
+      scene = new THREE.Scene();
+      
+      // 1. GRID LANTAI STUDIO
+      const gridHelper = new THREE.GridHelper(50, 50, 0x444444, 0x222222);
+      gridHelper.position.y = -0.01; 
+      scene.add(gridHelper);
+
+      // 2. ENVIRONMENT MAP (Efek Pantulan Cahaya)
+      const canvasEnv = document.createElement('canvas');
+      canvasEnv.width = 512; canvasEnv.height = 256;
+      const ctxEnv = canvasEnv.getContext('2d');
+      const grad = ctxEnv.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#ffffff'); 
+      grad.addColorStop(0.5, '#555555'); 
+      grad.addColorStop(1, '#050505');
+      ctxEnv.fillStyle = grad; 
+      ctxEnv.fillRect(0, 0, 512, 256);
+      
+      const envTexture = new THREE.CanvasTexture(canvasEnv);
+      envTexture.mapping = THREE.EquirectangularReflectionMapping;
+      scene.environment = envTexture;
+
+      // 3. KAMERA
+      camera = new THREE.PerspectiveCamera(40, document.getElementById('canvas-container').clientWidth / document.getElementById('canvas-container').clientHeight, 0.1, 1000);
+      camera.position.set(4, 2, 5);
+      camera.lookAt(0, 0.5, 0);
+
+      // 4. RENDERER
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(document.getElementById('canvas-container').clientWidth, document.getElementById('canvas-container').clientHeight);
+      renderer.setPixelRatio(window.devicePixelRatio);
+      renderer.shadowMap.enabled = true;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.2; 
+      document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+      // 5. PENCAHAYAAN
+      scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+      const spotLight = new THREE.SpotLight(0xffffff, 2);
+      spotLight.position.set(5, 10, 5);
+      spotLight.angle = Math.PI / 4;
+      spotLight.penumbra = 0.5;
+      spotLight.castShadow = true;
+      scene.add(spotLight);
+
+      loadModel();
+    }
+
+    function loadModel() {
+      const loader = new THREE.GLTFLoader();
+      
+      loader.load(modelURL, (gltf) => {
+        carGroup = gltf.scene;
+        
+        // AUTO-SCALE & AUTO-CENTER
+        const box = new THREE.Box3().setFromObject(carGroup);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+
+        carGroup.position.x += (carGroup.position.x - center.x);
+        carGroup.position.y += (carGroup.position.y - center.y);
+        carGroup.position.z += (carGroup.position.z - center.z);
+
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const scale = 4.5 / maxDim;
+        carGroup.scale.setScalar(scale);
+
+        const box2 = new THREE.Box3().setFromObject(carGroup);
+        carGroup.position.y -= box2.min.y; 
+        carGroup.rotation.y = Math.PI / 4;
+
+        // Ambil Material Bodi Mobil
+        carGroup.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            if(child.material) {
+              bodyMaterials.push({
+                material: child.material,
+                name: (child.name || "").toLowerCase()
+              });
+            }
+          }
+        });
+
+        // Set Warna Merah Default
+        setColor(0x9e0c0c, document.querySelector('.color-btn.active'));
+
+        scene.add(carGroup);
+        document.getElementById('loading-3d').classList.add('hidden');
+        
+      }, undefined, (error) => {
+        console.error(error);
+        document.getElementById('loading-3d').innerText = "Gagal memuat model.";
+      });
+    }
+
+    function setColor(hex, btnElement) {
+      bodyMaterials.forEach(item => {
+        const name = item.name;
+        // Filter: Jangan warnai kaca, ban, lampu, atau interior
+        if (name.includes('glass') || name.includes('window') || name.includes('tire') || name.includes('wheel') || name.includes('light') || name.includes('chrome') || name.includes('interior')) {
+          return; 
+        }
+        
+        // Ubah warna cat
+        if(item.material.color) {
+          item.material.color.setHex(hex);
+          item.material.metalness = 0.8; 
+          item.material.roughness = 0.2; 
+        }
+      });
+
+      if(btnElement) {
+        document.querySelectorAll('.color-btn').forEach(btn => btn.classList.remove('active'));
+        btnElement.classList.add('active');
+      }
+    }
+
+    // KONTROL DRAG (Putar Mobil)
+    let isDragging = false, prevX = 0;
+    const c = document.getElementById('canvas-container');
+    c.addEventListener('pointerdown', (e) => { isDragging = true; prevX = e.clientX; });
+    document.addEventListener('pointermove', (e) => {
+      if (isDragging && carGroup) {
+        carGroup.rotation.y += (e.clientX - prevX) * 0.01;
+        prevX = e.clientX;
+      }
+    });
+    document.addEventListener('pointerup', () => isDragging = false);
+
+    function animate() {
+      animationId = requestAnimationFrame(animate);
+      if (!isDragging && carGroup) carGroup.rotation.y += 0.002;
+      renderer.render(scene, camera);
+    }
+  </script>
+</body>
+</html>
